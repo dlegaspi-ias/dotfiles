@@ -125,6 +125,15 @@ Installed via `pi install npm:<package>`. Check what's installed: `pi list`.
 | `@petechu/pi-extension-toggle` | Enable/disable installed extensions, skills, prompts, and themes from an interactive picker inside pi — `/extension-toggle` or `Ctrl+Shift+E` |
 | `pi-footer` | Configurable multi-line footer/statusline — model, provider, context usage (bar + %), tokens, cost, git state, session activity, extension statuses. Compact, plain, or powerline styles. Replaced `pi-context-footer` (removed — less configurable). |
 
+**`MCP_UI_VIEWER=none`** (`~/.zshrc`) — `pi-mcp-adapter` 2.31+ added "MCP Apps":
+MCP tools can declare an interactive UI (`_meta.ui.resourceUri`) that opens in
+a browser tab or native WKWebView (via optional `glimpseui`). Atlassian's
+`transitionJiraIssue` triggers one of these and it's been flaky ("Connection
+lost", blank page). `MCP_UI_VIEWER=none` suppresses the popup window
+entirely — tool calls still run and return their result inline as text, no
+browser/webview opens. Other values: `browser` (force browser tab),
+`glimpse` (require native rendering, needs `pi install npm:glimpseui`).
+
 ### Custom Extensions
 
 Global, auto-discovered extensions live in `~/.pi/agent/extensions/*.ts` (`/reload` picks up changes without a full restart). Unlike the npm-installed ones above, these are local files, not installed via `pi install`.
