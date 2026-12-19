@@ -9,6 +9,37 @@ Tools and utilities installed on this machine for Java/AI development workflow.
 | [Homebrew](https://brew.sh) | `/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"` | macOS package manager |
 | [SDKMAN](https://sdkman.io) | `curl -s "https://get.sdkman.io" \| bash` | Java/Gradle/Kotlin version manager |
 | [uv](https://docs.astral.sh/uv/) | `brew install uv` | Fast Python package/tool manager |
+| [Yarn](https://yarnpkg.com) via [Corepack](https://nodejs.org/api/corepack.html) | `npm install -g corepack && corepack enable` | JS package manager; runs whatever version each repo pins |
+
+### Yarn (via Corepack, not Homebrew)
+
+Use Corepack rather than `brew install yarn`. The Homebrew formula only ships
+Yarn **1.22.22** (Classic, maintenance mode), which can't honor a repo's
+`"packageManager"` pin and ignores `.yarnrc.yml` settings like `nodeLinker` —
+the `ias-backstage` repo, for example, pins `yarn@4.13.0`. Corepack reads that
+field and runs the exact version the repo declares.
+
+```bash
+npm install -g corepack    # Node 26 unbundled corepack; it is NOT preinstalled
+corepack enable            # creates yarn/yarnpkg shims in the npm global bin
+```
+
+Resolved version depends on where you run it:
+
+| Directory | Yarn used |
+|---|---|
+| Repo with `"packageManager": "yarn@x.y.z"` | that exact version (e.g. `ias-backstage` → 4.13.0) |
+| Any directory without a pin | `1.22.22` (Corepack's default) |
+
+`corepack install --global yarn@4.13.0` sets the unpinned default too.
+
+> **Gotcha:** the Homebrew `yarn` formula **conflicts with `corepack`** — both
+> install `yarn`/`yarnpkg` binaries. Don't `brew install yarn` afterwards; it
+> would clobber the shims.
+>
+> **Gotcha:** Node 25+ no longer bundles Corepack, so `corepack: command not
+> found` on a fresh Node install means it needs the `npm install -g` above
+> (older guides assume it ships with Node).
 
 ## Java (via SDKMAN)
 
@@ -91,6 +122,41 @@ export GITHUB_PERSONAL_ACCESS_TOKEN=<your-gh-token> && \
 pi --no-themes --provider amazon-bedrock --model us.anthropic.claude-opus-4-6-v1 $1
 ```
 
+**Both providers at once (`my-pi-all.sh`):**
+```bash
+export AWS_PROFILE=saml && \
+export DATABRICKS_PROFILE=claude && \
+export GITHUB_PERSONAL_ACCESS_TOKEN=<your-gh-token> && \
+pi --no-themes \
+   --provider ${PI_PROVIDER:-amazon-bedrock} \
+   --model ${PI_MODEL:-us.anthropic.claude-sonnet-5} \
+   --models "amazon-bedrock/*,databricks-fmapi/*" $1
+```
+
+Exports **both** `AWS_PROFILE` (Bedrock) and `DATABRICKS_PROFILE` (Databricks AI
+Gateway) in the same process — the two credential sets don't conflict, so both
+providers are usable in one session. `--provider`/`--model` only choose the
+*starting* model, not which providers are available, so this is what makes
+mixed-provider work possible — notably **microbot**, where each role can be
+pointed at a different provider/model via
+`microbot config set <role>.model <provider/modelId>`.
+`--models "amazon-bedrock/*,databricks-fmapi/*"` makes Ctrl+P cycling cover both.
+
+> **Bedrock gotcha — inference-profile prefix is required.** Bedrock lists *both*
+> a bare ID (`anthropic.claude-sonnet-5`) and region-prefixed inference-profile
+> IDs (`us.`/`eu.`/`au.`/`ca.` prefixed) for newer Claude models. Both appear in
+> `pi --list-models` and Ctrl+P cycling, but only the **prefixed** ones are
+> invocable with on-demand throughput. Picking the bare one fails with:
+>
+> ```
+> Validation error: Invocation of model ID anthropic.claude-sonnet-5 with
+> on-demand throughput isn't supported. Retry your request with the ID or ARN
+> of an inference profile that contains this model.
+> ```
+>
+> Hit this on any model, add the `us.` prefix. All other launch scripts here
+> (`my-pi.sh`, `my-pi-haiku.sh`) already do this — match them.
+
 **Via LiteLLM proxy (`my-pi-litellm.sh`):**
 ```bash
 export AWS_PROFILE=saml && \
@@ -145,6 +211,42 @@ team-shared package **[integralads/ias-pi-extensions](https://github.com/integra
 and is installed via `pi install git:github.com/integralads/ias-pi-extensions`
 instead of a loose file here. See that repo's own README for what's in it
 and how to install/filter individual extensions/skills/prompts.
+
+> **Install only what you want from that package.** `pi install <path>` pulls in
+> *every* extension/skill/prompt in the package — which silently broke this
+> machine's footer once, because the package's bundled `status-footer` extension
+> collided with the separately-installed `pi-footer`. Fix: make the
+> `settings.json` `packages` entry an object with glob filters instead of a bare
+> string, e.g.
+> ```json
+> { "source": "../../Documents/Projects/GitHub/IAS/ias-pi-extensions",
+>   "extensions": ["extensions/compaction-progress.ts"],
+>   "skills": [], "prompts": [] }
+> ```
+> Omitted key = load all of that type; `[]` = load none. `pi list` shows the
+> entry as `(filtered)`. `pi config` offers the same thing interactively.
+
+**How the compaction bar estimates progress.** pi exposes no incremental
+compaction-progress event (requested upstream as `earendil-works/pi#10674`,
+declined), and no provider API declares output length in advance — so the
+percentage is necessarily an elapsed-time curve, not a measurement. Two
+design details worth keeping, both learned from real failures:
+
+- The curve is anchored to the start of compaction and **always moves**. An
+  earlier version anchored to the first stream chunk instead; some
+  provider/transport combos (observed on Bedrock) emit no per-chunk event for
+  the compaction call at all, so the bar sat frozen at 0% for the whole run and
+  looked hung — which caused a perfectly healthy compaction to be cancelled.
+  Stream chunks are now used only as a *confidence* signal (bar capped at 40%
+  until any activity is observed, then 95%), never to gate motion.
+- Assume the duration estimate from the user's **own history** rather than a
+  fixed constant. Each successfully completed compaction records its real
+  `{tokensBefore, durationMs}` to `~/.pi/agent/compaction-progress-history.json`
+  (capped at 20 entries, atomic writes, aborted/failed runs never recorded);
+  with 3+ samples the assumed rate is the median of observed tokens/sec. The
+  earlier fixed `tokens/1500` heuristic assumed at most 15s, so on a real
+  ~2-minute compaction of a 128k-token context the bar raced to its cap and
+  then flatlined for the remainder — reading as "stuck" when it was accurate.
 
 ### Local Models (Ollama + LM Studio)
 
@@ -354,6 +456,14 @@ theme = JetBrains Darcula
 - **AWS:** `~/.aws/credentials` with profiles: `default`, `ias-dev`, `saml`, `ias-prod`
 - **AWS default profile:** `saml` (set in `~/.zshrc`)
 - **Helper:** `awsp <profile>` to switch AWS profiles
+
+> **Terminal.app renders Starship glyphs as boxes** (▯ with `?`). Starship
+> emits Nerd Font codepoints; Terminal.app's profile uses a plain system font
+> with no glyphs for them, so they fall back to "tofu". Other terminals here
+> (Ghostty, WezTerm, cmux) are already configured with `JetBrainsMono Nerd Font`.
+> Terminal.app has **no config file or CLI for this** — set it in the GUI:
+> Settings (⌘,) → Profiles → your profile → Text → Font → *Change…* →
+> `JetBrainsMono Nerd Font` 14, then **Default** to apply to new windows.
 
 ## Neovim Plugins (managed by lazy.nvim)
 
