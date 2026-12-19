@@ -7,7 +7,7 @@
 #
 # Usage:
 #   ./install.sh          # symlink everything
-#   ./install.sh nvim     # symlink just one target (nvim, tmux, zellij, zsh, ghostty, starship)
+#   ./install.sh nvim     # symlink just one target (nvim, tmux, zellij, zsh, ghostty, starship, bin, launchd)
 
 set -euo pipefail
 
@@ -53,6 +53,25 @@ fi
 
 if [ "$target" = "all" ] || [ "$target" = "starship" ]; then
   link "$REPO_DIR/starship/starship.toml" "$HOME/.config/starship.toml"
+fi
+
+if [ "$target" = "all" ] || [ "$target" = "bin" ]; then
+  for f in "$REPO_DIR"/bin/*; do
+    link "$f" "$HOME/bin/$(basename "$f")"
+  done
+fi
+
+if [ "$target" = "all" ] || [ "$target" = "launchd" ]; then
+  # Copied (not symlinked): launchd can reject symlinked plists.
+  for f in "$REPO_DIR"/launchd/*.plist; do
+    name="$(basename "$f" .plist)"
+    dest="$HOME/Library/LaunchAgents/$name.plist"
+    mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
+    cp "$f" "$dest"
+    launchctl bootout "gui/$(id -u)/$name" 2>/dev/null || true
+    launchctl bootstrap "gui/$(id -u)" "$dest"
+    echo "loaded  $name"
+  done
 fi
 
 echo "Done."

@@ -19,6 +19,12 @@ zsh/term-title.plugin.zsh  Vendored zsh-term-title plugin (MIT) — sets
 ghostty/config        Font/theme for cmux (Ghostty-based terminal, evaluated
                       alongside WezTerm+Zellij for multi-agent workflows).
 starship/starship.toml  Starship prompt (Nord palette, git, AWS profile, langs)
+bin/                  Helper scripts linked into ~/bin: sync-databricks-gateway-pricing.sh
+                      (+ pi-databricks-setup.py, tokscale-databricks-pricing.py) sync
+                      pi/tokscale model prices from the dev-scripts gateway catalog;
+                      override its location with LLM_MODELS_CATALOG
+launchd/              LaunchAgent plists (copied to ~/Library/LaunchAgents and loaded by
+                      install.sh launchd): daily 9:00 pricing sync, log capped at 200 lines
 CHEAT_SHEET.md        Keybindings, commands, workflows, gotchas
 TOOLING.md            Dev tooling reference: SDKMAN/Java, CLI tools, LiteLLM,
                       local LLM (Ollama/LM Studio), pi extensions
@@ -33,7 +39,7 @@ install.sh            Symlinks the above into place (idempotent, backs up
 git clone https://github.com/dlegaspi-ias/dotfiles.git ~/dotfiles
 cd ~/dotfiles
 ./install.sh          # symlink everything
-./install.sh nvim     # or just one target: nvim | tmux | zellij | zsh | ghostty | starship
+./install.sh nvim     # or just one target: nvim | tmux | zellij | zsh | ghostty | starship | bin | launchd
 ```
 
 After `./install.sh zsh`, add this line to `~/.zshrc` (not managed by
